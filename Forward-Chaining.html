@@ -1,0 +1,299 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Sistem Pakar Diagnosa Penyakit Kambing — Forward Chaining + Best Match</title>
+<style>
+  :root{
+    --bg:#f6f8fb;
+    --card:#ffffff;
+    --accent:#2b6cb0;
+    --muted:#6b7280;
+    --ok:#169873;
+    --warn:#d97706;
+    --radius:12px;
+    font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto;
+  }
+  *{box-sizing:border-box}
+  body{
+    margin:0;
+    background:linear-gradient(180deg,var(--bg),#eef2f7);
+    padding:28px;
+  }
+  .container{
+    max-width:1100px;
+    margin:0 auto;
+    display:grid;
+    grid-template-columns: 420px 1fr;
+    gap:20px;
+  }
+  header{
+    grid-column:1 / -1;
+    display:flex;
+    align-items:center;
+    gap:16px;
+    margin-bottom:10px;
+  }
+  .logo{
+    width:60px;height:60px;border-radius:12px;
+    background:linear-gradient(135deg,var(--accent),#6ea8ff);
+    display:flex;align-items:center;justify-content:center;color:white;font-weight:700;
+    box-shadow:0 6px 18px rgba(43,108,176,0.25);
+    font-size:18px;
+  }
+  h1{margin:0;font-size:20px}
+  p.lead{margin:0;color:var(--muted);font-size:13px}
+  .card{
+    background:var(--card); border-radius:var(--radius); padding:16px;
+    box-shadow:0 6px 18px rgba(15,23,42,0.06);
+  }
+  .symptom-list{height:720px; overflow:auto; padding-right:6px}
+  .symptom-item{
+    display:flex; gap:12px; align-items:flex-start;
+    padding:10px;border-radius:10px;
+  }
+  .symptom-item:hover{background:#f9fbff}
+  input[type=checkbox]{width:18px;height:18px; margin-top:3px}
+  label{font-size:14px;}
+  .codes{margin-left:auto;color:var(--muted);font-size:12px;padding-top:2px}
+  .controls{display:flex;gap:8px; margin-top:12px}
+  .btn{
+    background:var(--accent); color:white; border:0;padding:10px 14px;border-radius:10px;
+    cursor:pointer;font-weight:600;
+  }
+  .btn.secondary{background:#eef2fb;color:var(--accent)}
+  .steps{overflow:auto; height:420px; padding:8px; border-radius:10px; background:#fbfdff; border:1px dashed rgba(12,16,28,0.04)}
+  .step{padding:8px;border-radius:8px;margin-bottom:8px;background:white;border:1px solid rgba(12,16,28,0.06)}
+  .match{color:var(--ok);font-weight:700}
+  .nomatch{color:var(--muted)}
+  .conclusion{padding:14px;border-radius:10px;font-weight:700}
+  .conclusion.ok{background:#ecfdf5;color:var(--ok)}
+  .conclusion.none{background:#fff7ed;color:var(--warn)}
+  .recommend{font-size:14px;color:var(--muted);line-height:1.45}
+  @media (max-width:980px){
+    .container{grid-template-columns:1fr}
+    .symptom-list{height:420px}
+  }
+</style>
+</head>
+
+<body>
+  <div class="container">
+    <header>
+      <div class="logo">SP</div>
+      <div>
+        <h1>Sistem Pakar Diagnosa Penyakit Kambing</h1>
+        <p class="lead">Metode Forward Chaining + Best-Match Rule</p>
+      </div>
+    </header>
+
+    <!-- LEFT SIDE -->
+    <aside class="card">
+      <h3>Daftar Gejala</h3>
+      <p style="font-size:13px;color:var(--muted)">Pilih gejala yang dialami kambing:</p>
+      <div class="symptom-list" id="symptomList"></div>
+
+      <div class="controls">
+        <button id="diagnoseBtn" class="btn">Diagnosa</button>
+        <button id="clearBtn" class="btn secondary">Bersihkan</button>
+      </div>
+    </aside>
+
+    <!-- RIGHT SIDE -->
+    <section class="card">
+      <h3>Working Memory</h3>
+      <div id="workingMemory" style="background:#f1f5f9;padding:10px;border-radius:10px;min-height:40px">
+        Belum ada input.
+      </div>
+
+      <h3 style="margin-top:20px">Forward Chaining Steps</h3>
+      <div id="steps" class="steps"></div>
+
+      <h3 style="margin-top:20px">Kesimpulan</h3>
+      <div id="conclusionBox" class="conclusion none">Belum ada kesimpulan.</div>
+
+      <div id="recommendations" class="recommend" style="margin-top:12px"></div>
+    </section>
+  </div>
+
+<script>
+/* ===========================
+   DATA GEJALA (S1–S22)
+============================= */
+const symptoms = [
+  {code:"S1",text:"Menurunnya nafsu makan"},
+  {code:"S2",text:"Bulu berdiri dan kusam"},
+  {code:"S3",text:"Daya produktifitas melemah"},
+  {code:"S4",text:"Kotoran lembek seperti diare"},
+  {code:"S5",text:"Penurunan berat badan"},
+  {code:"S6",text:"Demam"},
+  {code:"S7",text:"Kambing lemas"},
+  {code:"S8",text:"Tidak mau berdiri"},
+  {code:"S9",text:"Kornea mata merah pekat"},
+  {code:"S10",text:"Kotoran mata berlebih hingga mata tertutup"},
+  {code:"S11",text:"Kropeng seperti bunga kol di mulut"},
+  {code:"S12",text:"Lesi / luka pada mulut"},
+  {code:"S13",text:"Perut kiri membesar"},
+  {code:"S14",text:"Pernafasan lebih cepat"},
+  {code:"S15",text:"Kulit terdapat luka"},
+  {code:"S16",text:"Investasi larva pada luka"},
+  {code:"S17",text:"Luka kropeng di telinga/leher/punggung"},
+  {code:"S18",text:"Menggaruk tubuh yang luka"},
+  {code:"S19",text:"Luka kropeng basah/kering"},
+  {code:"S20",text:"Luka di sela kuku kaki"},
+  {code:"S21",text:"Kuku kaki lepas"},
+  {code:"S22",text:"Kesulitan berdiri"}
+];
+
+/* ===========================
+   RULES R1–R8
+============================= */
+const rules = [
+  {id:"R1",if:["S1","S2","S3","S4","S5"], then:{code:"D1",name:"Helminthiasis (Cacingan)"}},
+  {id:"R2",if:["S1","S6","S4","S7","S8"], then:{code:"D2",name:"Enteritis"}},
+  {id:"R3",if:["S1","S6","S9","S10"], then:{code:"D3",name:"Pink Eye"}},
+  {id:"R4",if:["S1","S11","S12"], then:{code:"D4",name:"Orf"}},
+  {id:"R5",if:["S1","S13","S14"], then:{code:"D5",name:"Bloat"}},
+  {id:"R6",if:["S1","S15","S16"], then:{code:"D6",name:"Myasis"}},
+  {id:"R7",if:["S1","S15","S17","S18","S19"], then:{code:"D7",name:"Scabies"}},
+  {id:"R8",if:["S6","S14","S20","S21","S22"], then:{code:"D8",name:"Foot Rot (Kuku Busuk)"}}
+];
+
+/* ===========================
+   REKOMENDASI
+============================= */
+const recommendations = {
+  D1:["Obat cacing","Perbaiki kebersihan kandang","Periksa feses"],
+  D2:["Rehidrasi","Obat anti infeksi sesuai dokter","Pisahkan kambing sakit"],
+  D3:["Bersihkan mata","Gunakan salep mata","Hindari kontak"],
+  D4:["Bersihkan luka mulut","Obat antiseptik","Cek pakan"],
+  D5:["Kurangi pakan fermentasi","Penanganan dokter bila parah"],
+  D6:["Bersihkan luka & ambil larva","Gunakan antiseptik","Jaga sanitasi"],
+  D7:["Obat kulit khusus scabies","Karantina kambing","Sterilisasi kandang"],
+  D8:["Rawat kuku","Antibiotik sesuai dokter","Minimalkan aktivitas"]
+};
+
+/* ===========================
+   RENDER LIST GEJALA
+============================= */
+const listEl = document.getElementById("symptomList");
+symptoms.forEach(s=>{
+  const wrap=document.createElement("div");
+  wrap.className="symptom-item";
+  wrap.innerHTML=`
+    <input id="cb_${s.code}" type="checkbox" data-code="${s.code}"/>
+    <label for="cb_${s.code}">${s.text}</label>
+    <div class="codes">${s.code}</div>
+  `;
+  listEl.appendChild(wrap);
+});
+
+const getChecked=()=>Array.from(document.querySelectorAll("input[type=checkbox]"))
+  .filter(c=>c.checked).map(c=>c.dataset.code);
+
+const wmEl=document.getElementById("workingMemory");
+const stepsEl=document.getElementById("steps");
+const conclusionBox=document.getElementById("conclusionBox");
+const recommendationsEl=document.getElementById("recommendations");
+
+/* ===========================
+   RUN FORWARD CHAINING
+============================= */
+function runForwardChaining(){
+  const WM=getChecked();
+  stepsEl.innerHTML="";
+  wmEl.textContent=WM.length ? WM.join(", ") : "(tidak ada gejala dipilih)";
+
+  const activated=[];
+  const trace=[];
+
+  // cek setiap rule
+  rules.forEach(rule=>{
+    const checks = rule.if.map(c=>({cond:c,present:WM.includes(c)}));
+    const fulfilled = checks.every(c=>c.present);
+    trace.push({rule:rule.id,checks,fulfilled,then:rule.then});
+    if(fulfilled) activated.push(rule);
+  });
+
+  // tampilkan langkah
+  trace.forEach(t=>{
+    const el=document.createElement("div");
+    el.className="step";
+    el.innerHTML=`
+      <strong>${t.rule}</strong> IF ${t.checks.map(c=>c.cond).join(" AND ")} THEN ${t.then.name}<br><br>
+      ${t.checks.map(c=>`
+        <div style="display:flex;justify-content:space-between">
+          <div>${c.cond} — ${symptoms.find(s=>s.code===c.cond).text}</div>
+          <div>${c.present?'<span class="match">Ada ✓</span>':'<span class="nomatch">Tidak ada ✗</span>'}</div>
+        </div>
+      `).join("")}
+      <br>
+      ${t.fulfilled?'<span class="match">→ Semua terpenuhi</span>':'<span class="nomatch">→ Tidak terpenuhi</span>'}
+    `;
+    stepsEl.appendChild(el);
+  });
+
+  /* ===========================
+     BEST MATCH RULE DI SINI
+  ============================== */
+  if(activated.length===0){
+    let bestRule=null;
+    let bestMatch=-1;
+
+    rules.forEach(rule=>{
+      const matchCount = rule.if.filter(c=>WM.includes(c)).length;
+      if(matchCount > bestMatch){
+        bestMatch = matchCount;
+        bestRule = rule;
+      }
+    });
+
+    if(bestRule){
+      const total = bestRule.if.length;
+      const percent = ((bestMatch/total)*100).toFixed(0);
+
+      conclusionBox.className="conclusion ok";
+      conclusionBox.innerHTML = `
+        Tidak ada rule cocok sempurna.<br>
+        <strong>Rule paling mendekati:</strong> ${bestRule.then.name}<br>
+        Tingkat kecocokan: <strong>${bestMatch}/${total}</strong> (${percent}%)
+      `;
+
+      recommendationsEl.innerHTML = `
+        <strong>Rekomendasi:</strong>
+        <ul>${(recommendations[bestRule.then.code]||[]).map(r=>`<li>${r}</li>`).join("")}</ul>
+      `;
+    }
+    return;
+  }
+
+  /* ===========================
+     JIKA ADA RULE MATCH 100%
+  ============================== */
+  const primary = activated[0];
+  conclusionBox.className="conclusion ok";
+  conclusionBox.innerHTML = `<strong>Diagnosa:</strong> ${primary.then.name}`;
+
+  recommendationsEl.innerHTML = `
+    <strong>Rekomendasi:</strong>
+    <ul>${recommendations[primary.then.code].map(r=>`<li>${r}</li>`).join("")}</ul>
+  `;
+}
+
+/* ===========================
+   EVENTS
+============================= */
+document.getElementById("diagnoseBtn").onclick = runForwardChaining;
+document.getElementById("clearBtn").onclick = ()=>{
+  document.querySelectorAll("input[type=checkbox]").forEach(c=>c.checked=false);
+  wmEl.textContent="Belum ada input.";
+  stepsEl.innerHTML="";
+  conclusionBox.className="conclusion none";
+  conclusionBox.textContent="Belum ada kesimpulan.";
+  recommendationsEl.innerHTML="";
+};
+</script>
+
+</body>
+</html>
